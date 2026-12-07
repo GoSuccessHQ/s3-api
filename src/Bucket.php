@@ -51,6 +51,9 @@ final readonly class Bucket
     /** A presigned URL is valid for at most a week. */
     public const int MAX_PRESIGNED_SECONDS = 604800;
 
+    /** The version ID S3 gives an object stored without versioning. */
+    public const string NULL_VERSION = 'null';
+
     /** At most this much of an error answer is read back from a download file. */
     private const int ERROR_BODY_BYTES = 65536;
 
@@ -139,25 +142,7 @@ final readonly class Bucket
             $query['delimiter'] = $delimiter;
         }
 
-        $xml = Xml::parse($this->connection->send(Method::Get, $this->name, query: $query), 'ListBucketResult', $this->connection);
-        $objects = [];
-        $prefixes = [];
-
-        foreach ($xml->Contents as $entry) {
-            $objects[] = new ObjectSummary(
-                key: Xml::required($entry->Key, 'Key'),
-                size: (int) Xml::text($entry->Size),
-                etag: Xml::etag(Xml::text($entry->ETag)),
-                lastModified: Xml::nullableDate($entry->LastModified),
-                storageClass: Xml::text($entry->StorageClass),
-            );
-        }
-
-        foreach ($xml->CommonPrefixes as $common) {
-            $prefixes[] = Xml::required($common->Prefix, 'Prefix');
-        }
-
-        return new ListObjectsPage($objects, $prefixes, Xml::bool($xml->IsTruncated), Xml::text($xml->NextContinuationToken));
+        return $this->objectsPage($query);
     }
 
     /**
@@ -188,6 +173,12 @@ final readonly class Bucket
     /**
      * One page of the versions and delete markers (ListObjectVersions).
      *
+     * A provider without ListObjectVersions ignores `?versions` and answers with
+     * a plain `<ListBucketResult>`. Its bucket is taken as unversioned: the page
+     * is listed again with ListObjectsV2 from `start-after` = `$keyMarker`, and
+     * every object is its only version, with version ID `"null"` (as AWS reports
+     * unversioned objects), latest, and without delete markers.
+     *
      * @throws ApiException|TransportException|SerializationException
      */
     public function listVersions(string $prefix = '', ?string $keyMarker = null, ?string $versionIdMarker = null, int $maxKeys = 1000): ListVersionsPage
@@ -206,7 +197,13 @@ final readonly class Bucket
             $query['version-id-marker'] = $versionIdMarker;
         }
 
-        $xml = Xml::parse($this->connection->send(Method::Get, $this->name, query: $query), 'ListVersionsResult', $this->connection);
+        $response = $this->connection->send(Method::Get, $this->name, query: $query);
+
+        if ($response->isSuccessful && Xml::load($response->body)?->getName() === 'ListBucketResult') {
+            return $this->unversionedPage($prefix, $keyMarker, $maxKeys);
+        }
+
+        $xml = Xml::parse($response, 'ListVersionsResult', $this->connection);
         $entries = [];
 
         foreach ($xml->children() as $name => $entry) {
@@ -573,6 +570,75 @@ final readonly class Bucket
         }
 
         return $this->connection->presignedUrl($this->name, $key, $seconds, $query);
+    }
+
+    /**
+     * One page of ListObjectsV2 for the query.
+     *
+     * @param array<string, string> $query
+     *
+     * @throws ApiException|TransportException|SerializationException
+     */
+    private function objectsPage(array $query): ListObjectsPage
+    {
+        $xml = Xml::parse($this->connection->send(Method::Get, $this->name, query: $query), 'ListBucketResult', $this->connection);
+        $objects = [];
+        $prefixes = [];
+
+        foreach ($xml->Contents as $entry) {
+            $objects[] = new ObjectSummary(
+                key: Xml::required($entry->Key, 'Key'),
+                size: (int) Xml::text($entry->Size),
+                etag: Xml::etag(Xml::text($entry->ETag)),
+                lastModified: Xml::nullableDate($entry->LastModified),
+                storageClass: Xml::text($entry->StorageClass),
+            );
+        }
+
+        foreach ($xml->CommonPrefixes as $common) {
+            $prefixes[] = Xml::required($common->Prefix, 'Prefix');
+        }
+
+        return new ListObjectsPage($objects, $prefixes, Xml::bool($xml->IsTruncated), Xml::text($xml->NextContinuationToken));
+    }
+
+    /**
+     * One page of {@see listVersions()} for a provider without ListObjectVersions;
+     * see there. The next key marker is the last key of a truncated page. A page
+     * that does not lie after `$keyMarker` raises, since the provider then ignored
+     * `start-after` and would repeat objects.
+     *
+     * @throws ApiException|TransportException|SerializationException
+     */
+    private function unversionedPage(string $prefix, ?string $keyMarker, int $maxKeys): ListVersionsPage
+    {
+        $query = ['list-type' => '2', 'max-keys' => (string) $maxKeys];
+
+        if ($prefix !== '') {
+            $query['prefix'] = $prefix;
+        }
+
+        if ($keyMarker !== null) {
+            $query['start-after'] = $keyMarker;
+        }
+
+        $page = $this->objectsPage($query);
+        $entries = [];
+        $lastKey = null;
+
+        foreach ($page->objects as $object) {
+            // S3 orders keys by their UTF-8 bytes, as strcmp() compares them.
+            if ($keyMarker !== null && strcmp($object->key, $keyMarker) <= 0) {
+                throw new SerializationException('The S3 server ignored start-after; the listing would repeat objects.');
+            }
+
+            $entries[] = new ObjectVersion($object->key, self::NULL_VERSION, true, $object->size, $object->etag, $object->lastModified);
+            $lastKey = $object->key;
+        }
+
+        $isTruncated = $page->isTruncated;
+
+        return new ListVersionsPage($entries, $isTruncated, $isTruncated ? $lastKey : null, $isTruncated && $lastKey !== null ? self::NULL_VERSION : null);
     }
 
     /**

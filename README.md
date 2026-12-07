@@ -67,7 +67,7 @@ signing, as Signature V4 requires.
 | `versioning()` | `GET ?versioning` |
 | `objectLock()` | `GET ?object-lock`; null when the bucket has none |
 | `listObjects()`, `objects()` | ListObjectsV2, one page or all |
-| `listVersions()`, `versions()` | ListObjectVersions with delete markers, one page or all |
+| `listVersions()`, `versions()` | ListObjectVersions with delete markers, one page or all; without ListObjectVersions, every object as its only version (`"null"`) |
 | `getObject()`, `getObjectToFile()`, `headObject()` | `GET`, `GET` into a file, `HEAD` (null for 404) |
 | `putObject()` | `PUT` with `Content-MD5`, metadata, optional retention |
 | `deleteObject()` | `DELETE`, optionally a version |
