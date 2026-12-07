@@ -21,6 +21,17 @@ Times are UTC, ETags lose their quotes.
 `NextKeyMarker`/`NextVersionIdMarker`; both stop when the next value is missing,
 even if `IsTruncated` is true, so a broken server cannot cause an endless loop.
 
+Some providers do not implement ListObjectVersions: they ignore the `versions`
+subresource and answer with a plain `<ListBucketResult>`. `listVersions()` then
+treats the bucket as unversioned and lists the page again with ListObjectsV2,
+`start-after` set to the key marker. Every object is its only version: version
+ID `"null"` (`Bucket::NULL_VERSION`, as AWS reports unversioned objects),
+`isLatest` true, size, ETag and `LastModified` from the listing, no delete
+markers. A truncated page sets `nextKeyMarker` to its last key and
+`nextVersionIdMarker` to `"null"`. Such a page costs two requests. If the
+provider ignores `start-after` as well and a page does not lie after the key
+marker, the listing raises `SerializationException` instead of repeating objects.
+
 ## Writes
 
 `putObject()`, `uploadPart()`, `putRetention()` and `deleteObjects()` send

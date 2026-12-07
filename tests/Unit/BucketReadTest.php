@@ -26,6 +26,10 @@ final class BucketReadTest extends TestCase
 {
     private const string NS = 'xmlns="http://s3.amazonaws.com/doc/2006-03-01/"';
 
+    /** What a provider without ListObjectVersions answers to `?versions`: a ListObjects V1 page. */
+    private const string V1_ANSWER = '<ListBucketResult ' . self::NS . '><Name>backups</Name><Prefix></Prefix><Marker></Marker><MaxKeys>1000</MaxKeys><IsTruncated>false</IsTruncated>'
+        . '<Contents><Key>ignored</Key><ETag>"0"</ETag><Size>9</Size></Contents></ListBucketResult>';
+
     public function testExists(): void
     {
         $http = new MockHttpClient(new Response(200), new Response(404));
@@ -137,6 +141,94 @@ final class BucketReadTest extends TestCase
         self::assertStringContainsString('key-marker=k1', $http->requests[1]->uri);
         self::assertStringContainsString('version-id-marker=v1', $http->requests[1]->uri);
         self::assertStringContainsString('versions=', $http->requests[0]->uri);
+    }
+
+    public function testAProviderWithoutVersionListingsGetsItsObjectsAsOnlyVersions(): void
+    {
+        $http = new MockHttpClient(
+            new Response(200, self::V1_ANSWER),
+            new Response(200, '<ListBucketResult ' . self::NS . '><Name>backups</Name><Prefix>a/</Prefix><KeyCount>2</KeyCount><MaxKeys>2</MaxKeys><IsTruncated>true</IsTruncated><NextContinuationToken>tok2</NextContinuationToken>'
+                . '<Contents><Key>a/1.txt</Key><LastModified>2026-10-18T10:00:00.000Z</LastModified><ETag>"e1"</ETag><Size>5</Size><StorageClass>STANDARD</StorageClass></Contents>'
+                . '<Contents><Key>a/2.txt</Key><LastModified>2026-10-18T11:00:00.000Z</LastModified><ETag>"e2"</ETag><Size>7</Size></Contents></ListBucketResult>'),
+        );
+
+        $page = $this->bucket($http)->listVersions('a/', maxKeys: 2);
+
+        self::assertSame('http://127.0.0.1:9100/backups?max-keys=2&prefix=a%2F&versions=', $http->requests[0]->uri);
+        self::assertSame('http://127.0.0.1:9100/backups?list-type=2&max-keys=2&prefix=a%2F', $http->requests[1]->uri);
+        self::assertCount(2, $page->entries);
+        self::assertContainsOnlyInstancesOf(ObjectVersion::class, $page->entries);
+        self::assertInstanceOf(ObjectVersion::class, $page->entries[0]);
+        self::assertSame('a/1.txt', $page->entries[0]->key);
+        self::assertSame('null', $page->entries[0]->versionId);
+        self::assertSame(Bucket::NULL_VERSION, $page->entries[0]->versionId);
+        self::assertTrue($page->entries[0]->isLatest);
+        self::assertSame(5, $page->entries[0]->size);
+        self::assertSame('e1', $page->entries[0]->etag);
+        self::assertSame('2026-10-18T10:00:00+00:00', $page->entries[0]->lastModified?->format(\DATE_ATOM));
+        self::assertTrue($page->isTruncated);
+        self::assertSame('a/2.txt', $page->nextKeyMarker);
+        self::assertSame('null', $page->nextVersionIdMarker);
+    }
+
+    public function testVersionsOfAProviderWithoutVersionListingsPageAfterTheLastKey(): void
+    {
+        $http = new MockHttpClient(
+            new Response(200, self::V1_ANSWER),
+            new Response(200, '<ListBucketResult ' . self::NS . '><IsTruncated>true</IsTruncated><Contents><Key>a</Key><ETag>"1"</ETag><Size>1</Size></Contents><Contents><Key>b</Key><ETag>"2"</ETag><Size>2</Size></Contents></ListBucketResult>'),
+            new Response(200, self::V1_ANSWER),
+            new Response(200, '<ListBucketResult ' . self::NS . '><IsTruncated>false</IsTruncated><Contents><Key>c</Key><ETag>"3"</ETag><Size>3</Size></Contents></ListBucketResult>'),
+        );
+
+        $entries = iterator_to_array($this->bucket($http)->versions(), false);
+
+        self::assertSame(['a', 'b', 'c'], array_map(static fn(ObjectVersion|DeleteMarker $entry): string => $entry->key, $entries));
+        self::assertSame(4, $http->callCount());
+        self::assertStringContainsString('key-marker=b', $http->requests[2]->uri);
+        self::assertSame('http://127.0.0.1:9100/backups?list-type=2&max-keys=1000&start-after=b', $http->requests[3]->uri);
+    }
+
+    public function testAProviderIgnoringStartAfterStopsWithAnError(): void
+    {
+        $firstPage = '<ListBucketResult ' . self::NS . '><IsTruncated>true</IsTruncated><Contents><Key>a</Key><ETag>"1"</ETag><Size>1</Size></Contents><Contents><Key>b</Key><ETag>"2"</ETag><Size>2</Size></Contents></ListBucketResult>';
+        $http = new MockHttpClient(new Response(200, self::V1_ANSWER), new Response(200, $firstPage), new Response(200, self::V1_ANSWER), new Response(200, $firstPage));
+
+        $this->expectException(SerializationException::class);
+        $this->expectExceptionMessage('ignored start-after');
+
+        iterator_to_array($this->bucket($http)->versions(), false);
+    }
+
+    public function testAnEmptyBucketOfAProviderWithoutVersionListings(): void
+    {
+        $http = new MockHttpClient(new Response(200, self::V1_ANSWER), new Response(200, '<ListBucketResult ' . self::NS . '><IsTruncated>false</IsTruncated></ListBucketResult>'));
+
+        $page = $this->bucket($http)->listVersions();
+
+        self::assertSame([], $page->entries);
+        self::assertFalse($page->isTruncated);
+        self::assertNull($page->nextKeyMarker);
+        self::assertNull($page->nextVersionIdMarker);
+    }
+
+    public function testAnErrorOnAVersionListingStillRaises(): void
+    {
+        $http = new MockHttpClient(new Response(403, '<Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>'));
+
+        $this->expectException(ForbiddenException::class);
+
+        try {
+            $this->bucket($http)->listVersions();
+        } finally {
+            self::assertSame(1, $http->callCount());
+        }
+    }
+
+    public function testAnotherRootOnAVersionListingStillRaises(): void
+    {
+        $this->expectException(SerializationException::class);
+
+        $this->bucket(new MockHttpClient(new Response(200, '<ListAllMyBucketsResult ' . self::NS . '/>')))->listVersions();
     }
 
     public function testTruncatedWithoutMarkerEnds(): void
