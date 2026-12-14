@@ -414,6 +414,12 @@ final class BucketObjectTest extends TestCase
             }
         }
 
+        try {
+            $bucket->presignedPutUrl('k', 60, ' ');
+            self::fail('Accepted an empty content type.');
+        } catch (InvalidArgumentException) {
+        }
+
         $this->expectException(InvalidArgumentException::class);
 
         $bucket->presignedPutUrl('k', 60, "text/plain\r\nx-amz-acl: public-read");

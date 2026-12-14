@@ -57,8 +57,8 @@ is `attachment; filename="<ASCII fallback>"; filename*=UTF-8''<encoded name>`.
 only the host. With one, `content-type` is signed as well
 (`X-Amz-SignedHeaders=content-type;host`): the upload must send exactly that
 `Content-Type`, or S3 rejects it with 403, so the URL cannot store another type.
-The body is never signed (`UNSIGNED-PAYLOAD`); a content type with control
-characters raises `InvalidArgumentException`.
+The body is never signed (`UNSIGNED-PAYLOAD`); an empty content type or one with
+control characters raises `InvalidArgumentException`.
 
 ## Retries
 

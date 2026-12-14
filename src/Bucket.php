@@ -575,11 +575,15 @@ final readonly class Bucket
      * upload must send exactly that header, or S3 rejects it. The body is not
      * signed (`UNSIGNED-PAYLOAD`).
      *
-     * @throws InvalidArgumentException for a validity S3 does not accept or a content type with control characters
+     * @throws InvalidArgumentException for a validity S3 does not accept, or an empty content type or one with control characters
      */
     public function presignedPutUrl(string $key, int $seconds, ?string $contentType = null): string
     {
         self::checkPresignedSeconds($seconds);
+
+        if ($contentType !== null && trim($contentType) === '') {
+            throw new InvalidArgumentException('A content type to sign must not be empty; pass null to sign none.');
+        }
 
         return $this->connection->presignedUrl($this->name, $key, $seconds, [], Method::Put, $contentType === null ? [] : ['Content-Type' => $contentType]);
     }
