@@ -206,8 +206,9 @@ final class RustFsTest extends TestCase
         self::assertNull($bucket->headObject('up/Backup ä.tar.gz'));
 
         self::assertSame(200, $this->put($url, 'archive', 'application/gzip'));
-        self::assertSame('archive', $bucket->getObject('up/Backup ä.tar.gz')->body);
-        self::assertSame('application/gzip', $bucket->headObject('up/Backup ä.tar.gz')?->contentType);
+        $object = $bucket->getObject('up/Backup ä.tar.gz');
+        self::assertSame('archive', $object->body);
+        self::assertSame('application/gzip', $object->head->contentType);
 
         self::assertSame(200, $this->put($bucket->presignedPutUrl('up/any', 60), 'any', 'text/plain'));
         self::assertSame('any', $bucket->getObject('up/any')->body);
