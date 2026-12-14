@@ -65,6 +65,31 @@ final class SignatureTest extends TestCase
         self::assertSame('host', $query['X-Amz-SignedHeaders']);
     }
 
+    public function testPresignedPutSignsTheContentType(): void
+    {
+        $query = $this->signature()->presignedQuery('PUT', '/test.txt', self::HOST, 3600, [], $this->now(), ['Content-Type' => 'application/gzip']);
+
+        // The canonical request of Signature V4, written out independently of the class.
+        $canonical = "PUT\n/test.txt\n"
+            . 'X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAIOSFODNN7EXAMPLE%2F20130524%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20130524T000000Z&X-Amz-Expires=3600&X-Amz-SignedHeaders=content-type%3Bhost'
+            . "\ncontent-type:application/gzip\nhost:" . self::HOST . "\n\ncontent-type;host\nUNSIGNED-PAYLOAD";
+        $stringToSign = "AWS4-HMAC-SHA256\n20130524T000000Z\n20130524/us-east-1/s3/aws4_request\n" . hash('sha256', $canonical);
+        $key = hash_hmac('sha256', 'aws4_request', hash_hmac('sha256', 's3', hash_hmac('sha256', 'us-east-1', hash_hmac('sha256', '20130524', 'AWS4wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY', true), true), true), true);
+
+        self::assertSame('content-type;host', $query['X-Amz-SignedHeaders']);
+        self::assertSame(hash_hmac('sha256', $stringToSign, $key), $query['X-Amz-Signature']);
+        self::assertSame('2fdec76a39f18befdcf8a41a9791271bf4aaa690b060d7d7a32ebb8061c7eba5', $query['X-Amz-Signature']);
+    }
+
+    public function testPresignedPutWithoutHeadersSignsOnlyTheHost(): void
+    {
+        $put = $this->signature()->presignedQuery('PUT', '/test.txt', self::HOST, 86400, [], $this->now());
+        $get = $this->signature()->presignedQuery('GET', '/test.txt', self::HOST, 86400, [], $this->now());
+
+        self::assertSame('host', $put['X-Amz-SignedHeaders']);
+        self::assertNotSame($get['X-Amz-Signature'], $put['X-Amz-Signature']);
+    }
+
     public function testEncodesPathSegmentsAndKeepsSlashes(): void
     {
         self::assertSame('/bucket/a%20b%2Bc%25/%C3%BC//x.txt', Signature::encodePath('/bucket/a b+c%/ü//x.txt'));

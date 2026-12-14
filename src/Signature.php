@@ -60,14 +60,18 @@ final readonly class Signature
     }
 
     /**
-     * The query of a presigned URL valid for `$seconds`, signing only the host.
+     * The query of a presigned URL valid for `$seconds`, signing the host and
+     * the given headers, which the caller of the URL must then send as they are.
      *
-     * @param array<string, string> $query Further parameters to sign, e.g. `response-content-disposition`.
+     * @param array<string, string> $query   Further parameters to sign, e.g. `response-content-disposition`.
+     * @param array<string, string> $headers Further headers to sign, e.g. `Content-Type`.
      *
      * @return array<string, string>
      */
-    public function presignedQuery(string $method, string $path, string $host, int $seconds, array $query, DateTimeImmutable $now): array
+    public function presignedQuery(string $method, string $path, string $host, int $seconds, array $query, DateTimeImmutable $now, array $headers = []): array
     {
+        $headers = [...$headers, 'host' => $host];
+        $signedHeaders = $this->signedHeaders($headers);
         $utc = $now->setTimezone(new DateTimeZone('UTC'));
         $amzDate = $utc->format('Ymd\THis\Z');
         $day = $utc->format('Ymd');
@@ -77,9 +81,9 @@ final readonly class Signature
         $query['X-Amz-Credential'] = "{$this->accessKey}/{$scope}";
         $query['X-Amz-Date'] = $amzDate;
         $query['X-Amz-Expires'] = (string) $seconds;
-        $query['X-Amz-SignedHeaders'] = 'host';
+        $query['X-Amz-SignedHeaders'] = $signedHeaders;
 
-        $canonical = $this->canonicalRequest($method, $path, $query, "host:{$host}\n", 'host', self::UNSIGNED);
+        $canonical = $this->canonicalRequest($method, $path, $query, $this->canonicalHeaders($headers), $signedHeaders, self::UNSIGNED);
         $query['X-Amz-Signature'] = $this->sign($this->stringToSign($amzDate, $scope, $canonical), $day);
 
         return $query;

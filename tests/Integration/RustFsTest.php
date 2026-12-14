@@ -197,6 +197,23 @@ final class RustFsTest extends TestCase
         self::assertNotEmpty(array_filter($headers, static fn(string $line): bool => str_starts_with(strtolower($line), 'content-disposition: attachment')));
     }
 
+    public function testPresignedPutUrlUploadsOnlyWithTheSignedContentType(): void
+    {
+        $bucket = $this->bucket();
+        $url = $bucket->presignedPutUrl('up/Backup ä.tar.gz', 60, 'application/gzip');
+
+        self::assertSame(403, $this->put($url, 'wrong', 'text/plain'));
+        self::assertNull($bucket->headObject('up/Backup ä.tar.gz'));
+
+        self::assertSame(200, $this->put($url, 'archive', 'application/gzip'));
+        $object = $bucket->getObject('up/Backup ä.tar.gz');
+        self::assertSame('archive', $object->body);
+        self::assertSame('application/gzip', $object->head->contentType);
+
+        self::assertSame(200, $this->put($bucket->presignedPutUrl('up/any', 60), 'any', 'text/plain'));
+        self::assertSame('any', $bucket->getObject('up/any')->body);
+    }
+
     public function testDownloadToAFile(): void
     {
         $bucket = $this->bucket();
@@ -233,6 +250,23 @@ final class RustFsTest extends TestCase
 
         $free = $bucket->putObject('free', 'no retention');
         self::assertNull($bucket->getRetention('free', $free->versionId));
+    }
+
+    /**
+     * The HTTP status of a plain `PUT` of the body to a presigned URL.
+     */
+    private function put(string $url, string $body, string $contentType): int
+    {
+        $handle = curl_init($url);
+        curl_setopt_array($handle, [
+            \CURLOPT_CUSTOMREQUEST => 'PUT',
+            \CURLOPT_POSTFIELDS => $body,
+            \CURLOPT_HTTPHEADER => ["Content-Type: {$contentType}"],
+            \CURLOPT_RETURNTRANSFER => true,
+        ]);
+        curl_exec($handle);
+
+        return curl_getinfo($handle, \CURLINFO_RESPONSE_CODE);
     }
 
     private function bucket(bool $objectLock = false, bool $versioning = false): Bucket

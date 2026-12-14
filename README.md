@@ -13,7 +13,7 @@ protocol with Signature Version 4.
   objects and versions over all pages.
 - **Objects**: read (also straight into a file), head, write (always with
   `Content-MD5`), delete, multi-object delete, retention, multipart uploads,
-  presigned download links.
+  presigned download and upload links.
 - **Safe defaults**: retries only where a request may run twice, XML without
   external entities, never a governance bypass unless asked for.
 - **No dependencies** beyond `ext-curl`, `ext-simplexml` and `ext-libxml`.
@@ -44,6 +44,7 @@ foreach ($bucket->objects('reports/') as $object) {
 }
 
 $link = $bucket->presignedGetUrl('reports/2026-10.csv', 3600, downloadName: 'Report October.csv');
+$upload = $bucket->presignedPutUrl('uploads/2026-11.csv', 900, 'text/csv');
 ```
 
 Path style (`https://host/bucket/key`, the default) works with every server;
@@ -75,6 +76,7 @@ signing, as Signature V4 requires.
 | `getRetention()`, `putRetention()` | `GET`/`PUT ?retention` |
 | `createMultipartUpload()`, `uploadPart()`, `listParts()`, `completeMultipartUpload()`, `abortMultipartUpload()` | multipart uploads |
 | `presignedGetUrl()` | presigned `GET`, 1 s to a week, optionally as an attachment |
+| `presignedPutUrl()` | presigned `PUT`, 1 s to a week, optionally bound to a `Content-Type` |
 
 Listings walk every page and end when the server sends no next token or
 marker, also when it claims truncation without one; a server that repeats its

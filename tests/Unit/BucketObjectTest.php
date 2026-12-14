@@ -371,6 +371,60 @@ final class BucketObjectTest extends TestCase
         $bucket->presignedGetUrl('k', 604801);
     }
 
+    public function testPresignedPutUrl(): void
+    {
+        $http = new MockHttpClient();
+        $url = $this->bucket($http)->presignedPutUrl('uploads/Backup ä.tar.gz', 900, 'application/gzip');
+        parse_str((string) parse_url($url, \PHP_URL_QUERY), $query);
+
+        self::assertStringStartsWith('http://127.0.0.1:9100/backups/uploads/Backup%20%C3%A4.tar.gz?', $url);
+        self::assertSame('content-type;host', $query['X-Amz-SignedHeaders'] ?? null);
+        self::assertSame('900', $query['X-Amz-Expires'] ?? null);
+        self::assertSame('20261018T120000Z', $query['X-Amz-Date'] ?? null);
+        self::assertArrayNotHasKey('Content-Type', $query);
+        self::assertSame(0, $http->callCount());
+    }
+
+    public function testPresignedPutUrlWithoutContentTypeSignsOnlyTheHost(): void
+    {
+        parse_str((string) parse_url($this->bucket(new MockHttpClient())->presignedPutUrl('k', 60), \PHP_URL_QUERY), $query);
+
+        self::assertSame('host', $query['X-Amz-SignedHeaders'] ?? null);
+    }
+
+    public function testPresignedPutUrlDiffersFromTheGetUrl(): void
+    {
+        $bucket = $this->bucket(new MockHttpClient());
+        parse_str((string) parse_url($bucket->presignedPutUrl('k', 60), \PHP_URL_QUERY), $put);
+        parse_str((string) parse_url($bucket->presignedGetUrl('k', 60), \PHP_URL_QUERY), $get);
+
+        self::assertNotSame($get['X-Amz-Signature'] ?? null, $put['X-Amz-Signature'] ?? null);
+    }
+
+    public function testPresignedPutLimits(): void
+    {
+        $bucket = $this->bucket(new MockHttpClient());
+        $bucket->presignedPutUrl('k', 604800);
+
+        foreach ([0, 604801] as $seconds) {
+            try {
+                $bucket->presignedPutUrl('k', $seconds);
+                self::fail("Accepted {$seconds} seconds.");
+            } catch (InvalidArgumentException) {
+            }
+        }
+
+        try {
+            $bucket->presignedPutUrl('k', 60, ' ');
+            self::fail('Accepted an empty content type.');
+        } catch (InvalidArgumentException) {
+        }
+
+        $this->expectException(InvalidArgumentException::class);
+
+        $bucket->presignedPutUrl('k', 60, "text/plain\r\nx-amz-acl: public-read");
+    }
+
     private function bucket(MockHttpClient $http): Bucket
     {
         $clock = new class implements Clock {
