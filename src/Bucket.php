@@ -557,10 +557,7 @@ final readonly class Bucket
      */
     public function presignedGetUrl(string $key, int $seconds, ?string $versionId = null, ?string $downloadName = null): string
     {
-        if ($seconds < 1 || $seconds > self::MAX_PRESIGNED_SECONDS) {
-            throw new InvalidArgumentException('A presigned URL is valid for 1 to ' . self::MAX_PRESIGNED_SECONDS . ' seconds.');
-        }
-
+        self::checkPresignedSeconds($seconds);
         $query = self::version($versionId);
 
         if ($downloadName !== null) {
@@ -570,6 +567,21 @@ final readonly class Bucket
         }
 
         return $this->connection->presignedUrl($this->name, $key, $seconds, $query);
+    }
+
+    /**
+     * A presigned URL to upload the object with a `PUT` for `$seconds` (1 to
+     * 604800, a week). With `$contentType`, `Content-Type` is signed too: the
+     * upload must send exactly that header, or S3 rejects it. The body is not
+     * signed (`UNSIGNED-PAYLOAD`).
+     *
+     * @throws InvalidArgumentException for a validity S3 does not accept or a content type with control characters
+     */
+    public function presignedPutUrl(string $key, int $seconds, ?string $contentType = null): string
+    {
+        self::checkPresignedSeconds($seconds);
+
+        return $this->connection->presignedUrl($this->name, $key, $seconds, [], Method::Put, $contentType === null ? [] : ['Content-Type' => $contentType]);
     }
 
     /**
@@ -639,6 +651,16 @@ final readonly class Bucket
         $isTruncated = $page->isTruncated;
 
         return new ListVersionsPage($entries, $isTruncated, $isTruncated ? $lastKey : null, $isTruncated && $lastKey !== null ? self::NULL_VERSION : null);
+    }
+
+    /**
+     * @throws InvalidArgumentException for a validity S3 does not accept
+     */
+    private static function checkPresignedSeconds(int $seconds): void
+    {
+        if ($seconds < 1 || $seconds > self::MAX_PRESIGNED_SECONDS) {
+            throw new InvalidArgumentException('A presigned URL is valid for 1 to ' . self::MAX_PRESIGNED_SECONDS . ' seconds.');
+        }
     }
 
     /**

@@ -53,6 +53,13 @@ Valid for 1 to 604800 seconds (a week, S3's limit); outside that range
 `InvalidArgumentException`. With `downloadName`, `response-content-disposition`
 is `attachment; filename="<ASCII fallback>"; filename*=UTF-8''<encoded name>`.
 
+`presignedPutUrl()` presigns a `PUT` of the key. Without a content type it signs
+only the host. With one, `content-type` is signed as well
+(`X-Amz-SignedHeaders=content-type;host`): the upload must send exactly that
+`Content-Type`, or S3 rejects it with 403, so the URL cannot store another type.
+The body is never signed (`UNSIGNED-PAYLOAD`); a content type with control
+characters raises `InvalidArgumentException`.
+
 ## Retries
 
 Network failures and 5xx for `GET`, `HEAD`, `PUT`, `DELETE` with exponential

@@ -67,13 +67,18 @@ final class Connection
     }
 
     /**
-     * A presigned URL for a GET of the key, valid for `$seconds`.
+     * A presigned URL for a request of the key, valid for `$seconds`; the headers
+     * are signed, and whoever uses the URL must send them as they are.
      *
      * @param array<string, string> $query
+     * @param array<string, string> $headers
+     *
+     * @throws InvalidArgumentException for a header that is not a token or has control characters
      */
-    public function presignedUrl(string $bucket, string $key, int $seconds, array $query): string
+    public function presignedUrl(string $bucket, string $key, int $seconds, array $query, Method $method = Method::Get, array $headers = []): string
     {
-        $signed = $this->signature->presignedQuery('GET', $this->addressing->path($bucket, $key), $this->addressing->host($bucket), $seconds, $query, $this->clock->now());
+        self::checkHeaders($headers);
+        $signed = $this->signature->presignedQuery($method->value, $this->addressing->path($bucket, $key), $this->addressing->host($bucket), $seconds, $query, $this->clock->now(), $headers);
 
         return $this->addressing->url($bucket, $key) . '?' . Signature::encodeQuery($signed);
     }
@@ -96,17 +101,27 @@ final class Connection
     }
 
     /**
+     * @param array<string, string> $headers
+     *
+     * @throws InvalidArgumentException for a header that is not a token or has control characters
+     */
+    private static function checkHeaders(array $headers): void
+    {
+        foreach ($headers as $name => $value) {
+            // A line break would end the header and inject another, unsigned one.
+            if (preg_match('/^[!#$%&\'*+.^_`|~0-9A-Za-z-]+$/D', (string) $name) !== 1 || preg_match('/[\x00-\x1F\x7F]/', $value) === 1) {
+                throw new InvalidArgumentException('A header name must be a token and a header value must not contain control characters.');
+            }
+        }
+    }
+
+    /**
      * @param array<string, string> $query
      * @param array<string, string> $headers
      */
     private function request(Method $method, string $bucket, string $key, array $query, string $body, array $headers): Request
     {
-        foreach ($headers as $name => $value) {
-            // A line break would end the header and inject another, unsigned one.
-            if (preg_match('/^[!#$%&\'*+.^_`|~0-9A-Za-z-]+$/D', $name) !== 1 || preg_match('/[\x00-\x1F\x7F]/', $value) === 1) {
-                throw new InvalidArgumentException('A header name must be a token and a header value must not contain control characters.');
-            }
-        }
+        self::checkHeaders($headers);
 
         $signed = $this->signature->headersFor(
             $method->value,
