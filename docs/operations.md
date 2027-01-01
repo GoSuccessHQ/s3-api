@@ -68,5 +68,10 @@ control characters raises `InvalidArgumentException`.
 
 ## Retries
 
+libcurl repeats a request on its own when a reused connection closes before an
+answer arrives. The server may have executed it already, so `CurlHttpClient` sends
+`POST`, `PUT` and `DELETE` over a fresh connection, where this cannot happen; `GET`
+and `HEAD` reuse connections.
+
 Network failures and 5xx for `GET`, `HEAD`, `PUT`, `DELETE` with exponential
 backoff; never `POST`. `429` and `503 SlowDown` only with `retryOnThrottle`.
