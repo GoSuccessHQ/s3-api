@@ -298,6 +298,39 @@ final class BucketReadTest extends TestCase
         self::assertNull($page->nextContinuationToken);
     }
 
+    public function testListedKeysKeepTheirWhitespace(): void
+    {
+        $http = new MockHttpClient(
+            new Response(200, '<ListBucketResult ' . self::NS . '><IsTruncated>false</IsTruncated><Contents><Key>report</Key><Size>1</Size></Contents><Contents><Key>report </Key><Size>2</Size></Contents><Contents><Key> </Key><Size>3</Size></Contents><CommonPrefixes><Prefix> dir/</Prefix></CommonPrefixes></ListBucketResult>'),
+            new Response(200, '<ListVersionsResult ' . self::NS . '><IsTruncated>true</IsTruncated><NextKeyMarker> </NextKeyMarker><NextVersionIdMarker>v1</NextVersionIdMarker><Version><Key> </Key><VersionId>v1</VersionId></Version></ListVersionsResult>'),
+            new Response(200, '<ListVersionsResult ' . self::NS . '><IsTruncated>false</IsTruncated><DeleteMarker><Key>a </Key><VersionId>v2</VersionId></DeleteMarker></ListVersionsResult>'),
+        );
+        $bucket = $this->bucket($http);
+
+        $page = $bucket->listObjects(delimiter: '/');
+        self::assertSame(['report', 'report ', ' '], array_map(static fn($object): string => $object->key, $page->objects));
+        self::assertSame([' dir/'], $page->commonPrefixes);
+
+        $keys = array_map(static fn(ObjectVersion|DeleteMarker $entry): string => $entry->key, iterator_to_array($bucket->versions(), false));
+        self::assertSame([' ', 'a '], $keys);
+        self::assertStringContainsString('key-marker=%20', $http->requests[2]->uri);
+    }
+
+    public function testAProviderWithoutVersionListingsPagesAfterAKeyEndingInASpace(): void
+    {
+        $http = new MockHttpClient(
+            new Response(200, self::V1_ANSWER),
+            new Response(200, '<ListBucketResult ' . self::NS . '><IsTruncated>true</IsTruncated><Contents><Key>a </Key><Size>1</Size></Contents></ListBucketResult>'),
+            new Response(200, self::V1_ANSWER),
+            new Response(200, '<ListBucketResult ' . self::NS . '><IsTruncated>false</IsTruncated><Contents><Key>b</Key><Size>1</Size></Contents></ListBucketResult>'),
+        );
+
+        $keys = array_map(static fn(ObjectVersion|DeleteMarker $entry): string => $entry->key, iterator_to_array($this->bucket($http)->versions(), false));
+
+        self::assertSame(['a ', 'b'], $keys);
+        self::assertStringContainsString('start-after=a%20', $http->requests[3]->uri);
+    }
+
     private function bucket(MockHttpClient $http): Bucket
     {
         return new S3('http://127.0.0.1:9100', 'us-east-1', 'AKIAIOSFODNN7EXAMPLE', 'secret', options: new ClientOptions(retryBaseDelay: 0.0), httpClient: $http)->bucket('backups');

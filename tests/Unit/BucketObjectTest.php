@@ -425,6 +425,16 @@ final class BucketObjectTest extends TestCase
         $bucket->presignedPutUrl('k', 60, "text/plain\r\nx-amz-acl: public-read");
     }
 
+    public function testDeleteObjectsReportsKeysWithTheirWhitespace(): void
+    {
+        $http = new MockHttpClient(new Response(200, '<DeleteResult><Deleted><Key> </Key></Deleted><Error><Key>a </Key><Code>AccessDenied</Code></Error></DeleteResult>'));
+
+        $result = $this->bucket($http)->deleteObjects([new ObjectIdentifier(' '), new ObjectIdentifier('a ')]);
+
+        self::assertSame(' ', $result->deleted[0]->key);
+        self::assertSame('a ', $result->errors[0]->key);
+    }
+
     private function bucket(MockHttpClient $http): Bucket
     {
         $clock = new class implements Clock {

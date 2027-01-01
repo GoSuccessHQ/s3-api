@@ -13,7 +13,8 @@ PUT, lifecycle, list and a presigned GET.
 
 XML is read with `LIBXML_NONET`; external entities are not resolved. An answer
 must have the expected root element; an `<Error>` raises even with HTTP 200.
-Times are UTC, ETags lose their quotes.
+Times are UTC, ETags lose their quotes. Keys, prefixes and key markers are kept
+exactly as sent, including whitespace at their ends.
 
 ## Listings
 

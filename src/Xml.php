@@ -83,6 +83,25 @@ final class Xml
     }
 
     /**
+     * The text of an element exactly as sent, whitespace included, e.g. a key
+     * marker; null when it is missing or empty.
+     */
+    public static function raw(?SimpleXMLElement $element): ?string
+    {
+        $text = (string) $element;
+
+        return $text === '' ? null : $text;
+    }
+
+    /**
+     * An object key or prefix exactly as sent: whitespace at its ends is part of it.
+     */
+    public static function key(?SimpleXMLElement $element, string $field): string
+    {
+        return self::raw($element) ?? throw new SerializationException("The S3 answer lacks {$field}.");
+    }
+
+    /**
      * An ISO 8601 time as S3 writes it (`2026-10-18T10:00:00.000Z`), in UTC.
      */
     public static function date(?SimpleXMLElement $element, string $field): DateTimeImmutable

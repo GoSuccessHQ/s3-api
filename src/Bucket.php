@@ -209,7 +209,7 @@ final readonly class Bucket
         foreach ($xml->children() as $name => $entry) {
             if ($name === 'Version') {
                 $entries[] = new ObjectVersion(
-                    key: Xml::required($entry->Key, 'Key'),
+                    key: Xml::key($entry->Key, 'Key'),
                     versionId: Xml::required($entry->VersionId, 'VersionId'),
                     isLatest: Xml::bool($entry->IsLatest),
                     size: (int) Xml::text($entry->Size),
@@ -218,7 +218,7 @@ final readonly class Bucket
                 );
             } elseif ($name === 'DeleteMarker') {
                 $entries[] = new DeleteMarker(
-                    key: Xml::required($entry->Key, 'Key'),
+                    key: Xml::key($entry->Key, 'Key'),
                     versionId: Xml::required($entry->VersionId, 'VersionId'),
                     isLatest: Xml::bool($entry->IsLatest),
                     lastModified: Xml::nullableDate($entry->LastModified),
@@ -226,7 +226,7 @@ final readonly class Bucket
             }
         }
 
-        return new ListVersionsPage($entries, Xml::bool($xml->IsTruncated), Xml::text($xml->NextKeyMarker), Xml::text($xml->NextVersionIdMarker));
+        return new ListVersionsPage($entries, Xml::bool($xml->IsTruncated), Xml::raw($xml->NextKeyMarker), Xml::text($xml->NextVersionIdMarker));
     }
 
     /**
@@ -403,11 +403,11 @@ final readonly class Bucket
         $errors = [];
 
         foreach ($xml->Deleted as $entry) {
-            $deleted[] = new ObjectIdentifier(Xml::required($entry->Key, 'Key'), Xml::text($entry->VersionId));
+            $deleted[] = new ObjectIdentifier(Xml::key($entry->Key, 'Key'), Xml::text($entry->VersionId));
         }
 
         foreach ($xml->Error as $entry) {
-            $errors[] = new DeleteError(Xml::required($entry->Key, 'Key'), Xml::text($entry->VersionId), Xml::text($entry->Code) ?? 'Unknown', Xml::text($entry->Message));
+            $errors[] = new DeleteError(Xml::key($entry->Key, 'Key'), Xml::text($entry->VersionId), Xml::text($entry->Code) ?? 'Unknown', Xml::text($entry->Message));
         }
 
         return new DeleteObjectsResult($deleted, $errors);
@@ -603,7 +603,7 @@ final readonly class Bucket
 
         foreach ($xml->Contents as $entry) {
             $objects[] = new ObjectSummary(
-                key: Xml::required($entry->Key, 'Key'),
+                key: Xml::key($entry->Key, 'Key'),
                 size: (int) Xml::text($entry->Size),
                 etag: Xml::etag(Xml::text($entry->ETag)),
                 lastModified: Xml::nullableDate($entry->LastModified),
@@ -612,7 +612,7 @@ final readonly class Bucket
         }
 
         foreach ($xml->CommonPrefixes as $common) {
-            $prefixes[] = Xml::required($common->Prefix, 'Prefix');
+            $prefixes[] = Xml::key($common->Prefix, 'Prefix');
         }
 
         return new ListObjectsPage($objects, $prefixes, Xml::bool($xml->IsTruncated), Xml::text($xml->NextContinuationToken));

@@ -81,6 +81,22 @@ final class RustFsTest extends TestCase
         self::assertCount(3, $keys);
     }
 
+    public function testKeysKeepTheirWhitespace(): void
+    {
+        $bucket = $this->bucket();
+        $bucket->putObject('report', 'keep');
+        $bucket->putObject('report ', 'obsolete');
+
+        foreach ($bucket->objects() as $object) {
+            if ($object->size === 8) {
+                $bucket->deleteObject($object->key);
+            }
+        }
+
+        self::assertSame('keep', $bucket->getObject('report')->body);
+        self::assertNull($bucket->headObject('report '));
+    }
+
     public function testRepeatedSpacesInMetadataAndContentType(): void
     {
         $bucket = $this->bucket();
