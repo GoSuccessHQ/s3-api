@@ -435,6 +435,49 @@ final class BucketObjectTest extends TestCase
         self::assertSame('a ', $result->errors[0]->key);
     }
 
+    public function testAnEmptyKeyIsRefusedBeforeAnyRequest(): void
+    {
+        $http = new MockHttpClient();
+        $bucket = $this->bucket($http);
+        $retention = new Retention(RetentionMode::Governance, new DateTimeImmutable('2026-11-01T12:00:00Z'));
+        $path = (string) tempnam(sys_get_temp_dir(), 's3');
+
+        $calls = [
+            'getObject' => static fn(): mixed => $bucket->getObject(''),
+            'getObjectToFile' => static fn(): mixed => $bucket->getObjectToFile('', $path),
+            'headObject' => static fn(): mixed => $bucket->headObject(''),
+            'putObject' => static fn(): mixed => $bucket->putObject('', 'x'),
+            'deleteObject' => static fn(): mixed => $bucket->deleteObject(''),
+            'deleteObjects' => static fn(): mixed => $bucket->deleteObjects([new ObjectIdentifier('a'), new ObjectIdentifier('')]),
+            'getRetention' => static fn(): mixed => $bucket->getRetention(''),
+            'putRetention' => static function () use ($bucket, $retention): void {
+                $bucket->putRetention('', $retention);
+            },
+            'createMultipartUpload' => static fn(): mixed => $bucket->createMultipartUpload(''),
+            'uploadPart' => static fn(): mixed => $bucket->uploadPart('', 'u', 1, 'x'),
+            'completeMultipartUpload' => static fn(): mixed => $bucket->completeMultipartUpload('', 'u', []),
+            'abortMultipartUpload' => static function () use ($bucket): void {
+                $bucket->abortMultipartUpload('', 'u');
+            },
+            'listParts' => static fn(): mixed => $bucket->listParts('', 'u'),
+            'presignedGetUrl' => static fn(): mixed => $bucket->presignedGetUrl('', 60),
+            'presignedPutUrl' => static fn(): mixed => $bucket->presignedPutUrl('', 60),
+        ];
+
+        foreach ($calls as $name => $call) {
+            try {
+                $call();
+                self::fail("{$name}() accepted an empty key.");
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('An object key must not be empty.', $exception->getMessage(), $name);
+            }
+        }
+
+        self::assertSame(0, $http->callCount());
+        self::assertFileExists($path);
+        unlink($path);
+    }
+
     private function bucket(MockHttpClient $http): Bucket
     {
         $clock = new class implements Clock {
