@@ -209,6 +209,16 @@ final class CurlHttpClientTest extends TestCase
         }
     }
 
+    public function testEmptyHeadersAreSent(): void
+    {
+        $echo = $this->decode($this->send(new Request(Method::Put, $this->uri('/echo'), ['x-amz-meta-note' => '', 'x-amz-meta-blank' => '  ', 'Content-Type' => ''], 'x')));
+
+        self::assertIsArray($echo['headers']);
+        self::assertSame('', $echo['headers']['x-amz-meta-note'] ?? null);
+        self::assertSame('', $echo['headers']['x-amz-meta-blank'] ?? null);
+        self::assertSame('', $echo['headers']['content-type'] ?? null);
+    }
+
     public function testReusesTheHandleAcrossRequests(): void
     {
         $client = new CurlHttpClient();
