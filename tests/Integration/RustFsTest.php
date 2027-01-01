@@ -97,6 +97,16 @@ final class RustFsTest extends TestCase
         self::assertNull($bucket->headObject('report '));
     }
 
+    public function testEmptyMetadataAndContentTypeAreAccepted(): void
+    {
+        $bucket = $this->bucket();
+        $bucket->putObject('k', 'x', '', ['note' => '', 'blank' => '  ', 'other' => 'v']);
+
+        self::assertSame('v', $bucket->headObject('k')->metadata['other'] ?? null);
+
+        $bucket->abortMultipartUpload('m', $bucket->createMultipartUpload('m', ''));
+    }
+
     public function testRepeatedSpacesInMetadataAndContentType(): void
     {
         $bucket = $this->bucket();

@@ -236,7 +236,9 @@ final class CurlHttpClient implements StreamingHttpClient
         $hasContentType = false;
 
         foreach ($headers as $name => $value) {
-            $formatted[] = "{$name}: {$value}";
+            // cURL drops a header without a value unless it ends in a semicolon; it is
+            // signed, so it must be sent.
+            $formatted[] = trim($value) === '' ? "{$name};" : "{$name}: {$value}";
             $hasContentType = $hasContentType || strtolower($name) === 'content-type';
         }
 
