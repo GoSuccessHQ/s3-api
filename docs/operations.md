@@ -18,6 +18,10 @@ exactly as sent, including whitespace at their ends.
 
 ## Listings
 
+Listings ask for `encoding-type=url`, since XML 1.0 cannot carry every key S3
+accepts (e.g. one with U+0001). Keys, prefixes and the next key marker are decoded
+if the answer says `<EncodingType>url</EncodingType>`, else taken as sent.
+
 `objects()` follows `NextContinuationToken`, `versions()` follows
 `NextKeyMarker`/`NextVersionIdMarker`; both stop when the next value is missing,
 even if `IsTruncated` is true, so a broken server cannot cause an endless loop.
