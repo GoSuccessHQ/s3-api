@@ -478,6 +478,23 @@ final class BucketObjectTest extends TestCase
         unlink($path);
     }
 
+    public function testAThrottledDownloadToAFileIsNotRetriedByDefault(): void
+    {
+        $slowDown = new Response(503, '<Error><Code>SlowDown</Code><Message>slow</Message></Error>');
+        $path = (string) tempnam(sys_get_temp_dir(), 's3');
+        $http = new MockHttpClient($slowDown, $slowDown, $slowDown);
+
+        try {
+            $this->bucket($http)->getObjectToFile('k', $path);
+            self::fail('The throttle did not raise.');
+        } catch (ApiException $exception) {
+            self::assertSame('SlowDown', $exception->errorCode);
+        }
+
+        self::assertSame(1, $http->callCount());
+        self::assertFileDoesNotExist($path);
+    }
+
     private function bucket(MockHttpClient $http): Bucket
     {
         $clock = new class implements Clock {

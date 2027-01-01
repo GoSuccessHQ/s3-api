@@ -29,6 +29,9 @@ use SensitiveParameter;
  */
 final class Connection
 {
+    /** At most this much of an error answer is read back from a download file. */
+    private const int ERROR_BODY_BYTES = 65536;
+
     /** The request behind the last response, for {@see failure()}. */
     private ?Request $lastRequest = null;
 
@@ -51,7 +54,8 @@ final class Connection
     }
 
     /**
-     * Like {@see send()}, with the body written to the file at `$path`.
+     * Like {@see send()}, with the body written to the file at `$path`. An error
+     * answer also carries its body, read back from the file.
      *
      * @param array<string, string> $query
      */
@@ -63,7 +67,17 @@ final class Connection
 
         $client = $this->httpClient;
 
-        return $this->retrying(Method::Get, fn(): Response => $client->sendToFile($this->request(Method::Get, $bucket, $key, $query, '', []), $path));
+        return $this->retrying(Method::Get, function () use ($client, $bucket, $key, $query, $path): Response {
+            $response = $client->sendToFile($this->request(Method::Get, $bucket, $key, $query, '', []), $path);
+
+            if ($response->isSuccessful) {
+                return $response;
+            }
+
+            $body = @file_get_contents($path, false, null, 0, self::ERROR_BODY_BYTES);
+
+            return new Response($response->statusCode, \is_string($body) ? $body : '', $response->headers, $response->reasonPhrase);
+        });
     }
 
     /**
