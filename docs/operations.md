@@ -60,6 +60,7 @@ The bypass header goes out only with `bypassGovernanceRetention: true`.
 
 ## Presigned URLs
 
+The endpoint's host is signed and written in lower case, as browsers send it.
 Valid for 1 to 604800 seconds (a week, S3's limit); outside that range
 `InvalidArgumentException`. With `downloadName`, `response-content-disposition`
 is `attachment; filename="<ASCII fallback>"; filename*=UTF-8''<encoded name>`.

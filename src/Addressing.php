@@ -18,10 +18,12 @@ final readonly class Addressing
 
     /**
      * The host the request goes to, with a port unless it is the scheme's default.
+     * The endpoint's host is in lower case, as browsers send it: a presigned URL
+     * signs it, and the signature must match what arrives.
      */
     public function host(string $bucket): string
     {
-        $host = (string) parse_url($this->endpoint(), \PHP_URL_HOST);
+        $host = strtolower((string) parse_url($this->endpoint(), \PHP_URL_HOST));
         $port = parse_url($this->endpoint(), \PHP_URL_PORT);
 
         if (!$this->pathStyle) {
