@@ -12,7 +12,6 @@ use GoSuccess\S3\Exception\SerializationException;
 use GoSuccess\S3\Exception\TransportException;
 use GoSuccess\S3\Http\Connection;
 use GoSuccess\S3\Http\Method;
-use GoSuccess\S3\Http\Response;
 use GoSuccess\S3\Model\DeleteError;
 use GoSuccess\S3\Model\DeleteMarker;
 use GoSuccess\S3\Model\DeleteObjectsResult;
@@ -56,9 +55,6 @@ final readonly class Bucket
 
     /** The version ID S3 gives an object stored without versioning. */
     public const string NULL_VERSION = 'null';
-
-    /** At most this much of an error answer is read back from a download file. */
-    private const int ERROR_BODY_BYTES = 65536;
 
     /**
      * @internal Use {@see S3::bucket()}.
@@ -300,10 +296,9 @@ final readonly class Bucket
             return ObjectHead::fromResponse($response);
         }
 
-        $body = @file_get_contents($path, false, null, 0, self::ERROR_BODY_BYTES);
         @unlink($path);
 
-        throw $this->connection->failure(new Response($response->statusCode, \is_string($body) ? $body : '', $response->headers, $response->reasonPhrase));
+        throw $this->connection->failure($response);
     }
 
     /**
