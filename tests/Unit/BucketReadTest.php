@@ -331,6 +331,16 @@ final class BucketReadTest extends TestCase
         self::assertStringContainsString('start-after=a%20', $http->requests[3]->uri);
     }
 
+    public function testListingsKeepEveryEntryInIteratorToArray(): void
+    {
+        $object = static fn(string $key, string $token): Response => new Response(200, '<ListBucketResult ' . self::NS . '><IsTruncated>' . ($token === '' ? 'false' : 'true') . "</IsTruncated><NextContinuationToken>{$token}</NextContinuationToken><Contents><Key>{$key}</Key></Contents></ListBucketResult>");
+        $version = static fn(string $key, string $marker): Response => new Response(200, '<ListVersionsResult ' . self::NS . '><IsTruncated>' . ($marker === '' ? 'false' : 'true') . "</IsTruncated><NextKeyMarker>{$marker}</NextKeyMarker><Version><Key>{$key}</Key><VersionId>v</VersionId></Version></ListVersionsResult>");
+        $bucket = $this->bucket(new MockHttpClient($object('a', 't2'), $object('b', 't3'), $object('c', ''), $version('a', 'a'), $version('b', 'b'), $version('c', '')));
+
+        self::assertSame(['a', 'b', 'c'], array_map(static fn($object): string => $object->key, iterator_to_array($bucket->objects())));
+        self::assertSame(['a', 'b', 'c'], array_map(static fn(ObjectVersion|DeleteMarker $entry): string => $entry->key, iterator_to_array($bucket->versions())));
+    }
+
     private function bucket(MockHttpClient $http): Bucket
     {
         return new S3('http://127.0.0.1:9100', 'us-east-1', 'AKIAIOSFODNN7EXAMPLE', 'secret', options: new ClientOptions(retryBaseDelay: 0.0), httpClient: $http)->bucket('backups');

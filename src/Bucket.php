@@ -159,7 +159,10 @@ final readonly class Bucket
         do {
             $page = $this->listObjects($prefix, $token);
 
-            yield from $page->objects;
+            // Not "yield from": its keys start at 0 again on every page.
+            foreach ($page->objects as $object) {
+                yield $object;
+            }
 
             if ($page->nextContinuationToken !== null && $page->nextContinuationToken === $token) {
                 throw new SerializationException('The S3 server repeated its continuation token; the listing would never end.');
@@ -244,7 +247,9 @@ final readonly class Bucket
         do {
             $page = $this->listVersions($prefix, $keyMarker, $versionIdMarker);
 
-            yield from $page->entries;
+            foreach ($page->entries as $entry) {
+                yield $entry;
+            }
 
             if ($page->nextKeyMarker !== null && [$page->nextKeyMarker, $page->nextVersionIdMarker] === [$keyMarker, $versionIdMarker]) {
                 throw new SerializationException('The S3 server repeated its markers; the listing would never end.');
