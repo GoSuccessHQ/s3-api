@@ -42,7 +42,8 @@ before sending; the request would otherwise address the bucket itself.
 
 `putObject()`, `uploadPart()`, `putRetention()` and `deleteObjects()` send
 `Content-MD5`; S3 requires it for Multi-Object Delete and for retention. Keys in
-XML bodies are escaped. `deleteObjects()` refuses more than 1000 entries before
+XML bodies are escaped; `deleteObjects()` refuses a key that XML 1.0 cannot carry
+(invalid UTF-8, most control characters), which `deleteObject()` can delete. It also refuses more than 1000 entries before
 sending and sends nothing for an empty list.
 
 ## Retention and bypass

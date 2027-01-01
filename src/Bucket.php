@@ -378,7 +378,8 @@ final readonly class Bucket
      *
      * @param list<ObjectIdentifier> $objects
      *
-     * @throws InvalidArgumentException for more than 1000, before any request
+     * @throws InvalidArgumentException for more than 1000, or a key XML cannot carry (invalid
+     *                                  UTF-8, most control characters), before any request
      * @throws ApiException|TransportException|SerializationException
      */
     public function deleteObjects(array $objects, bool $quiet = false, bool $bypassGovernanceRetention = false): DeleteObjectsResult

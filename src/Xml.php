@@ -11,6 +11,7 @@ use GoSuccess\S3\Exception\ApiException;
 use GoSuccess\S3\Exception\SerializationException;
 use GoSuccess\S3\Http\Connection;
 use GoSuccess\S3\Http\Response;
+use InvalidArgumentException;
 use SensitiveParameter;
 use SimpleXMLElement;
 
@@ -157,10 +158,17 @@ final class Xml
     }
 
     /**
-     * Escapes text for an XML request body.
+     * Escapes text for an XML request body, so that the server reads exactly it.
+     * A carriage return needs a reference; a parser would read a line feed.
+     *
+     * @throws InvalidArgumentException for text XML 1.0 cannot carry: invalid UTF-8 or control characters
      */
     public static function escape(string $text): string
     {
-        return htmlspecialchars($text, \ENT_XML1 | \ENT_QUOTES | \ENT_SUBSTITUTE, 'UTF-8');
+        if (preg_match('/^[\x09\x0A\x0D\x20-\x{D7FF}\x{E000}-\x{FFFD}\x{10000}-\x{10FFFF}]*+$/Du', $text) !== 1) {
+            throw new InvalidArgumentException('XML cannot carry this text: it has control characters or is not valid UTF-8.');
+        }
+
+        return str_replace("\r", '&#13;', htmlspecialchars($text, \ENT_XML1 | \ENT_QUOTES, 'UTF-8'));
     }
 }
