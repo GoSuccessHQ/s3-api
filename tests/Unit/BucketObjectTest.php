@@ -495,6 +495,38 @@ final class BucketObjectTest extends TestCase
         self::assertFileDoesNotExist($path);
     }
 
+    public function testDeleteObjectsNamesExactlyTheGivenKeys(): void
+    {
+        $keys = ["a\rb", "a\r\nb", "tab\there", ' <&>"\' ', "\u{FFFD}", 'ü😀'];
+        $http = new MockHttpClient(new Response(200, '<DeleteResult/>'));
+        $this->bucket($http)->deleteObjects(array_map(static fn(string $key): ObjectIdentifier => new ObjectIdentifier($key), $keys));
+
+        $xml = simplexml_load_string((string) $http->requests[0]->body);
+        self::assertNotFalse($xml);
+        $read = [];
+
+        foreach ($xml->Object as $object) {
+            $read[] = (string) $object->Key;
+        }
+
+        self::assertSame($keys, $read);
+    }
+
+    public function testDeleteObjectsRefusesKeysXmlCannotCarry(): void
+    {
+        $http = new MockHttpClient();
+
+        foreach (["u\xFF", "c\x01d", "\x00", "\u{FFFF}"] as $key) {
+            try {
+                $this->bucket($http)->deleteObjects([new ObjectIdentifier('ok'), new ObjectIdentifier($key)]);
+                self::fail('Accepted ' . bin2hex($key) . '.');
+            } catch (InvalidArgumentException) {
+            }
+        }
+
+        self::assertSame(0, $http->callCount());
+    }
+
     private function bucket(MockHttpClient $http): Bucket
     {
         $clock = new class implements Clock {
