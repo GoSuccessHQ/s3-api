@@ -42,6 +42,15 @@ final class AddressingTest extends TestCase
         self::assertSame('https', new Addressing('s3.example.test', true)->scheme());
     }
 
+    public function testTheEndpointHostIsLowerCased(): void
+    {
+        $addressing = new Addressing('HTTPS://S3.Example.TEST:9000', true);
+
+        self::assertSame('s3.example.test:9000', $addressing->host('b'));
+        self::assertSame('https://s3.example.test:9000/b/Key', $addressing->url('b', 'Key'));
+        self::assertSame('b.s3.example.test', new Addressing('https://S3.Example.test', false)->host('b'));
+    }
+
     public function testKeysKeepEmptySegments(): void
     {
         self::assertSame('/b///double', new Addressing('https://s3.example.test', true)->path('b', '//double'));

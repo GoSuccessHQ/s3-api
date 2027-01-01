@@ -46,9 +46,10 @@ before sending; the request would otherwise address the bucket itself.
 
 `putObject()`, `uploadPart()`, `putRetention()` and `deleteObjects()` send
 `Content-MD5`; S3 requires it for Multi-Object Delete and for retention. Keys in
-XML bodies are escaped; `deleteObjects()` refuses a key that XML 1.0 cannot carry
-(invalid UTF-8, most control characters), which `deleteObject()` can delete. It also refuses more than 1000 entries before
-sending and sends nothing for an empty list.
+XML bodies are escaped. `deleteObjects()` sends nothing for an empty list, and
+refuses before sending: more than 1000 entries, and a key that XML 1.0 cannot
+carry (invalid UTF-8, most control characters). `deleteObject()` has no such
+limit, since it names the key in the URL.
 
 ## Retention and bypass
 
@@ -60,6 +61,7 @@ The bypass header goes out only with `bypassGovernanceRetention: true`.
 
 ## Presigned URLs
 
+The endpoint's host is signed and written in lower case, as browsers send it.
 Valid for 1 to 604800 seconds (a week, S3's limit); outside that range
 `InvalidArgumentException`. With `downloadName`, `response-content-disposition`
 is `attachment; filename="<ASCII fallback>"; filename*=UTF-8''<encoded name>`.
