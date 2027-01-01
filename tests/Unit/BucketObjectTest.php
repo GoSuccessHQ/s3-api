@@ -527,6 +527,19 @@ final class BucketObjectTest extends TestCase
         self::assertSame(0, $http->callCount());
     }
 
+    public function testTheSizeWithoutContentLengthIsWhatWasReceived(): void
+    {
+        $path = (string) tempnam(sys_get_temp_dir(), 's3');
+        self::assertSame(0, filesize($path));
+
+        $bucket = $this->bucket(new MockHttpClient(new Response(200, 'seven b'), new Response(200, 'seven b'), new Response(200, '', ['content-length' => '0'])));
+
+        self::assertSame(7, $bucket->getObject('k')->head->size);
+        self::assertSame(7, $bucket->getObjectToFile('k', $path)->size);
+        self::assertSame(0, $bucket->getObject('empty')->head->size);
+        unlink($path);
+    }
+
     private function bucket(MockHttpClient $http): Bucket
     {
         $clock = new class implements Clock {
