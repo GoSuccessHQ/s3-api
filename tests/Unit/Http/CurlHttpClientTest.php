@@ -174,6 +174,41 @@ final class CurlHttpClientTest extends TestCase
         new CurlHttpClient()->send(new Request(Method::Get, 'file:///etc/hostname'));
     }
 
+    public function testAWritingRequestIsNotSentTwiceWhenAReusedConnectionDrops(): void
+    {
+        $server = new LocalServer(droppingReusedConnections: true);
+
+        try {
+            foreach ([true, false] as $persistent) {
+                foreach ([Method::Post, Method::Put, Method::Patch, Method::Delete] as $method) {
+                    $client = new CurlHttpClient(persistentConnections: $persistent);
+                    $client->send(new Request(Method::Get, "{$server->baseUri}/first"));
+                    $client->send(new Request($method, "{$server->baseUri}/write", body: 'x'));
+
+                    self::assertSame(1, substr_count((string) file_get_contents("{$server->baseUri}/log"), "{$method->value} /write"), $method->value);
+                }
+            }
+        } finally {
+            $server->stop();
+        }
+    }
+
+    public function testReadingRequestsReuseTheConnection(): void
+    {
+        $server = new LocalServer(droppingReusedConnections: true);
+
+        try {
+            $client = new CurlHttpClient(persistentConnections: false);
+            $client->send(new Request(Method::Get, "{$server->baseUri}/first"));
+            $client->send(new Request(Method::Get, "{$server->baseUri}/second"));
+
+            // Recorded twice: dropped on the reused connection, then sent again by cURL.
+            self::assertSame("GET /first\nGET /second\nGET /second", file_get_contents("{$server->baseUri}/log"));
+        } finally {
+            $server->stop();
+        }
+    }
+
     public function testReusesTheHandleAcrossRequests(): void
     {
         $client = new CurlHttpClient();
