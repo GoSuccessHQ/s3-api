@@ -107,6 +107,20 @@ final class RustFsTest extends TestCase
         $bucket->abortMultipartUpload('m', $bucket->createMultipartUpload('m', ''));
     }
 
+    public function testListingsReturnDifficultKeysExactly(): void
+    {
+        $bucket = $this->bucket();
+        $keys = [' edge ', 'a b+c%2F%/ü', "t(1)*~'&<>.txt"];
+
+        foreach ($keys as $key) {
+            $bucket->putObject($key, 'x');
+        }
+
+        self::assertSame($keys, array_map(static fn($object): string => $object->key, iterator_to_array($bucket->objects())));
+        self::assertSame($keys, array_map(static fn(ObjectVersion|DeleteMarker $entry): string => $entry->key, iterator_to_array($bucket->versions())));
+        self::assertSame(['a b+c%2F%/'], $bucket->listObjects(delimiter: '/')->commonPrefixes);
+    }
+
     public function testRepeatedSpacesInMetadataAndContentType(): void
     {
         $bucket = $this->bucket();

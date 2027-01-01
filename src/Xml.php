@@ -96,10 +96,23 @@ final class Xml
 
     /**
      * An object key or prefix exactly as sent: whitespace at its ends is part of it.
+     *
+     * @param bool $urlEncoded See {@see isUrlEncoded()}.
      */
-    public static function key(?SimpleXMLElement $element, string $field): string
+    public static function key(?SimpleXMLElement $element, string $field, bool $urlEncoded = false): string
     {
-        return self::raw($element) ?? throw new SerializationException("The S3 answer lacks {$field}.");
+        $key = self::raw($element) ?? throw new SerializationException("The S3 answer lacks {$field}.");
+
+        return $urlEncoded ? urldecode($key) : $key;
+    }
+
+    /**
+     * Whether a listing followed `encoding-type=url` and encoded its keys; a server
+     * that ignores the parameter does not say so and sends them as they are.
+     */
+    public static function isUrlEncoded(SimpleXMLElement $listing): bool
+    {
+        return strtolower(self::text($listing->EncodingType) ?? '') === 'url';
     }
 
     /**

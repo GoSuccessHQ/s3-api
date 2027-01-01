@@ -95,7 +95,7 @@ final class BucketReadTest extends TestCase
 
         $page = $this->bucket($http)->listObjects('a/', maxKeys: 2, delimiter: '/');
 
-        self::assertSame('http://127.0.0.1:9100/backups?delimiter=%2F&list-type=2&max-keys=2&prefix=a%2F', $http->requests[0]->uri);
+        self::assertSame('http://127.0.0.1:9100/backups?delimiter=%2F&encoding-type=url&list-type=2&max-keys=2&prefix=a%2F', $http->requests[0]->uri);
         self::assertTrue($page->isTruncated);
         self::assertSame('tok2', $page->nextContinuationToken);
         self::assertSame(['a/1.txt', 'a/&2.txt'], array_map(static fn($object): string => $object->key, $page->objects));
@@ -154,8 +154,8 @@ final class BucketReadTest extends TestCase
 
         $page = $this->bucket($http)->listVersions('a/', maxKeys: 2);
 
-        self::assertSame('http://127.0.0.1:9100/backups?max-keys=2&prefix=a%2F&versions=', $http->requests[0]->uri);
-        self::assertSame('http://127.0.0.1:9100/backups?list-type=2&max-keys=2&prefix=a%2F', $http->requests[1]->uri);
+        self::assertSame('http://127.0.0.1:9100/backups?encoding-type=url&max-keys=2&prefix=a%2F&versions=', $http->requests[0]->uri);
+        self::assertSame('http://127.0.0.1:9100/backups?encoding-type=url&list-type=2&max-keys=2&prefix=a%2F', $http->requests[1]->uri);
         self::assertCount(2, $page->entries);
         self::assertContainsOnlyInstancesOf(ObjectVersion::class, $page->entries);
         self::assertInstanceOf(ObjectVersion::class, $page->entries[0]);
@@ -185,7 +185,7 @@ final class BucketReadTest extends TestCase
         self::assertSame(['a', 'b', 'c'], array_map(static fn(ObjectVersion|DeleteMarker $entry): string => $entry->key, $entries));
         self::assertSame(4, $http->callCount());
         self::assertStringContainsString('key-marker=b', $http->requests[2]->uri);
-        self::assertSame('http://127.0.0.1:9100/backups?list-type=2&max-keys=1000&start-after=b', $http->requests[3]->uri);
+        self::assertSame('http://127.0.0.1:9100/backups?encoding-type=url&list-type=2&max-keys=1000&start-after=b', $http->requests[3]->uri);
     }
 
     public function testAProviderIgnoringStartAfterStopsWithAnError(): void
@@ -339,6 +339,32 @@ final class BucketReadTest extends TestCase
 
         self::assertSame(['a', 'b', 'c'], array_map(static fn($object): string => $object->key, iterator_to_array($bucket->objects())));
         self::assertSame(['a', 'b', 'c'], array_map(static fn(ObjectVersion|DeleteMarker $entry): string => $entry->key, iterator_to_array($bucket->versions())));
+    }
+
+    public function testUrlEncodedListingsAreDecoded(): void
+    {
+        $http = new MockHttpClient(
+            new Response(200, '<ListBucketResult ' . self::NS . '><EncodingType>url</EncodingType><IsTruncated>false</IsTruncated><Contents><Key>a</Key></Contents><Contents><Key>c%01d+e%2Bf%0D%25/%C3%BC+</Key></Contents><CommonPrefixes><Prefix>p%01/</Prefix></CommonPrefixes></ListBucketResult>'),
+            new Response(200, '<ListVersionsResult ' . self::NS . '><EncodingType>url</EncodingType><IsTruncated>true</IsTruncated><NextKeyMarker>m%01%2B</NextKeyMarker><Version><Key>c%01d</Key><VersionId>v</VersionId></Version><DeleteMarker><Key>m%01%2B</Key><VersionId>d</VersionId></DeleteMarker></ListVersionsResult>'),
+            new Response(200, '<ListVersionsResult ' . self::NS . '><EncodingType>url</EncodingType><IsTruncated>false</IsTruncated></ListVersionsResult>'),
+        );
+        $bucket = $this->bucket($http);
+
+        $page = $bucket->listObjects(delimiter: '/');
+        self::assertSame(['a', "c\x01d e+f\r%/ü "], array_map(static fn($object): string => $object->key, $page->objects));
+        self::assertSame(["p\x01/"], $page->commonPrefixes);
+
+        $keys = array_map(static fn(ObjectVersion|DeleteMarker $entry): string => $entry->key, iterator_to_array($bucket->versions()));
+        self::assertSame(["c\x01d", "m\x01+"], $keys);
+        self::assertStringContainsString('encoding-type=url', $http->requests[1]->uri);
+        self::assertStringContainsString('key-marker=m%01%2B', $http->requests[2]->uri);
+    }
+
+    public function testListingsOfAServerWithoutUrlEncodingAreTakenAsSent(): void
+    {
+        $http = new MockHttpClient(new Response(200, '<ListBucketResult ' . self::NS . '><IsTruncated>false</IsTruncated><Contents><Key>a+b%2Fc</Key></Contents></ListBucketResult>'));
+
+        self::assertSame('a+b%2Fc', $this->bucket($http)->listObjects()->objects[0]->key);
     }
 
     private function bucket(MockHttpClient $http): Bucket

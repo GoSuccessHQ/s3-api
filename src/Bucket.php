@@ -127,7 +127,7 @@ final readonly class Bucket
      */
     public function listObjects(string $prefix = '', ?string $continuationToken = null, int $maxKeys = 1000, ?string $delimiter = null): ListObjectsPage
     {
-        $query = ['list-type' => '2', 'max-keys' => (string) $maxKeys];
+        $query = ['list-type' => '2', 'encoding-type' => 'url', 'max-keys' => (string) $maxKeys];
 
         if ($prefix !== '') {
             $query['prefix'] = $prefix;
@@ -185,7 +185,7 @@ final readonly class Bucket
      */
     public function listVersions(string $prefix = '', ?string $keyMarker = null, ?string $versionIdMarker = null, int $maxKeys = 1000): ListVersionsPage
     {
-        $query = ['versions' => '', 'max-keys' => (string) $maxKeys];
+        $query = ['versions' => '', 'encoding-type' => 'url', 'max-keys' => (string) $maxKeys];
 
         if ($prefix !== '') {
             $query['prefix'] = $prefix;
@@ -206,12 +206,13 @@ final readonly class Bucket
         }
 
         $xml = Xml::parse($response, 'ListVersionsResult', $this->connection);
+        $urlEncoded = Xml::isUrlEncoded($xml);
         $entries = [];
 
         foreach ($xml->children() as $name => $entry) {
             if ($name === 'Version') {
                 $entries[] = new ObjectVersion(
-                    key: Xml::key($entry->Key, 'Key'),
+                    key: Xml::key($entry->Key, 'Key', $urlEncoded),
                     versionId: Xml::required($entry->VersionId, 'VersionId'),
                     isLatest: Xml::bool($entry->IsLatest),
                     size: (int) Xml::text($entry->Size),
@@ -220,7 +221,7 @@ final readonly class Bucket
                 );
             } elseif ($name === 'DeleteMarker') {
                 $entries[] = new DeleteMarker(
-                    key: Xml::key($entry->Key, 'Key'),
+                    key: Xml::key($entry->Key, 'Key', $urlEncoded),
                     versionId: Xml::required($entry->VersionId, 'VersionId'),
                     isLatest: Xml::bool($entry->IsLatest),
                     lastModified: Xml::nullableDate($entry->LastModified),
@@ -228,7 +229,9 @@ final readonly class Bucket
             }
         }
 
-        return new ListVersionsPage($entries, Xml::bool($xml->IsTruncated), Xml::raw($xml->NextKeyMarker), Xml::text($xml->NextVersionIdMarker));
+        $nextKeyMarker = Xml::raw($xml->NextKeyMarker);
+
+        return new ListVersionsPage($entries, Xml::bool($xml->IsTruncated), $nextKeyMarker === null || !$urlEncoded ? $nextKeyMarker : urldecode($nextKeyMarker), Xml::text($xml->NextVersionIdMarker));
     }
 
     /**
@@ -617,12 +620,13 @@ final readonly class Bucket
     private function objectsPage(array $query): ListObjectsPage
     {
         $xml = Xml::parse($this->connection->send(Method::Get, $this->name, query: $query), 'ListBucketResult', $this->connection);
+        $urlEncoded = Xml::isUrlEncoded($xml);
         $objects = [];
         $prefixes = [];
 
         foreach ($xml->Contents as $entry) {
             $objects[] = new ObjectSummary(
-                key: Xml::key($entry->Key, 'Key'),
+                key: Xml::key($entry->Key, 'Key', $urlEncoded),
                 size: (int) Xml::text($entry->Size),
                 etag: Xml::etag(Xml::text($entry->ETag)),
                 lastModified: Xml::nullableDate($entry->LastModified),
@@ -631,7 +635,7 @@ final readonly class Bucket
         }
 
         foreach ($xml->CommonPrefixes as $common) {
-            $prefixes[] = Xml::key($common->Prefix, 'Prefix');
+            $prefixes[] = Xml::key($common->Prefix, 'Prefix', $urlEncoded);
         }
 
         return new ListObjectsPage($objects, $prefixes, Xml::bool($xml->IsTruncated), Xml::text($xml->NextContinuationToken));
@@ -647,7 +651,7 @@ final readonly class Bucket
      */
     private function unversionedPage(string $prefix, ?string $keyMarker, int $maxKeys): ListVersionsPage
     {
-        $query = ['list-type' => '2', 'max-keys' => (string) $maxKeys];
+        $query = ['list-type' => '2', 'encoding-type' => 'url', 'max-keys' => (string) $maxKeys];
 
         if ($prefix !== '') {
             $query['prefix'] = $prefix;
