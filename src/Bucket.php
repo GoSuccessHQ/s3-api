@@ -39,6 +39,9 @@ use Throwable;
 
 /**
  * The operations on one bucket.
+ *
+ * An empty key raises an InvalidArgumentException before any request: without a
+ * key, the request would address the bucket itself.
  */
 final readonly class Bucket
 {
@@ -264,6 +267,7 @@ final readonly class Bucket
      */
     public function getObject(string $key, ?string $versionId = null): S3Object
     {
+        self::checkKey($key);
         $response = $this->connection->send(Method::Get, $this->name, $key, self::version($versionId));
 
         if (!$response->isSuccessful) {
@@ -282,6 +286,7 @@ final readonly class Bucket
      */
     public function getObjectToFile(string $key, string $path, ?string $versionId = null): ObjectHead
     {
+        self::checkKey($key);
         try {
             $response = $this->connection->sendToFile($this->name, $key, self::version($versionId), $path);
         } catch (Throwable $exception) {
@@ -308,6 +313,7 @@ final readonly class Bucket
      */
     public function headObject(string $key, ?string $versionId = null): ?ObjectHead
     {
+        self::checkKey($key);
         $response = $this->connection->send(Method::Head, $this->name, $key, self::version($versionId));
 
         return match (true) {
@@ -326,6 +332,7 @@ final readonly class Bucket
      */
     public function putObject(string $key, string $body, ?string $contentType = null, array $metadata = [], ?Retention $retention = null): PutResult
     {
+        self::checkKey($key);
         $headers = ['Content-MD5' => base64_encode(md5($body, true))];
 
         if ($contentType !== null) {
@@ -359,6 +366,7 @@ final readonly class Bucket
      */
     public function deleteObject(string $key, ?string $versionId = null, bool $bypassGovernanceRetention = false): DeleteResult
     {
+        self::checkKey($key);
         $response = $this->connection->send(Method::Delete, $this->name, $key, self::version($versionId), '', self::bypass($bypassGovernanceRetention));
 
         if (!$response->isSuccessful) {
@@ -391,6 +399,7 @@ final readonly class Bucket
         $body = '<?xml version="1.0" encoding="UTF-8"?><Delete>' . ($quiet ? '<Quiet>true</Quiet>' : '');
 
         foreach ($objects as $object) {
+            self::checkKey($object->key);
             $body .= '<Object><Key>' . Xml::escape($object->key) . '</Key>'
                 . ($object->versionId === null ? '' : '<VersionId>' . Xml::escape($object->versionId) . '</VersionId>')
                 . '</Object>';
@@ -420,6 +429,7 @@ final readonly class Bucket
      */
     public function getRetention(string $key, ?string $versionId = null): ?Retention
     {
+        self::checkKey($key);
         $response = $this->connection->send(Method::Get, $this->name, $key, ['retention' => ''] + self::version($versionId));
 
         if ($response->statusCode === 404 && Xml::text(Xml::load($response->body)?->Code) === 'NoSuchObjectLockConfiguration') {
@@ -445,6 +455,7 @@ final readonly class Bucket
      */
     public function putRetention(string $key, Retention $retention, ?string $versionId = null, bool $bypassGovernanceRetention = false): void
     {
+        self::checkKey($key);
         $body = '<?xml version="1.0" encoding="UTF-8"?><Retention><Mode>' . $retention->mode->value . '</Mode><RetainUntilDate>' . self::time($retention->retainUntil) . '</RetainUntilDate></Retention>';
         $headers = ['Content-Type' => 'application/xml', 'Content-MD5' => base64_encode(md5($body, true))] + self::bypass($bypassGovernanceRetention);
         $response = $this->connection->send(Method::Put, $this->name, $key, ['retention' => ''] + self::version($versionId), $body, $headers);
@@ -461,6 +472,7 @@ final readonly class Bucket
      */
     public function createMultipartUpload(string $key, ?string $contentType = null): string
     {
+        self::checkKey($key);
         $headers = $contentType === null ? [] : ['Content-Type' => $contentType];
         $xml = Xml::parse($this->connection->send(Method::Post, $this->name, $key, ['uploads' => ''], '', $headers), 'InitiateMultipartUploadResult', $this->connection);
 
@@ -475,6 +487,7 @@ final readonly class Bucket
      */
     public function uploadPart(string $key, string $uploadId, int $partNumber, string $body): string
     {
+        self::checkKey($key);
         if ($partNumber < 1 || $partNumber > self::MAX_PARTS) {
             throw new InvalidArgumentException('A part number lies between 1 and ' . self::MAX_PARTS . '.');
         }
@@ -497,6 +510,7 @@ final readonly class Bucket
      */
     public function completeMultipartUpload(string $key, string $uploadId, array $parts): PutResult
     {
+        self::checkKey($key);
         $body = '<?xml version="1.0" encoding="UTF-8"?><CompleteMultipartUpload>';
 
         foreach ($parts as $part) {
@@ -517,6 +531,7 @@ final readonly class Bucket
      */
     public function abortMultipartUpload(string $key, string $uploadId): void
     {
+        self::checkKey($key);
         $response = $this->connection->send(Method::Delete, $this->name, $key, ['uploadId' => $uploadId]);
 
         if (!$response->isSuccessful) {
@@ -531,6 +546,7 @@ final readonly class Bucket
      */
     public function listParts(string $key, string $uploadId, ?int $partNumberMarker = null): PartsPage
     {
+        self::checkKey($key);
         $query = ['uploadId' => $uploadId] + ($partNumberMarker === null ? [] : ['part-number-marker' => (string) $partNumberMarker]);
         $xml = Xml::parse($this->connection->send(Method::Get, $this->name, $key, $query), 'ListPartsResult', $this->connection);
         $parts = [];
@@ -557,6 +573,7 @@ final readonly class Bucket
      */
     public function presignedGetUrl(string $key, int $seconds, ?string $versionId = null, ?string $downloadName = null): string
     {
+        self::checkKey($key);
         self::checkPresignedSeconds($seconds);
         $query = self::version($versionId);
 
@@ -579,6 +596,7 @@ final readonly class Bucket
      */
     public function presignedPutUrl(string $key, int $seconds, ?string $contentType = null): string
     {
+        self::checkKey($key);
         self::checkPresignedSeconds($seconds);
 
         if ($contentType !== null && trim($contentType) === '') {
@@ -655,6 +673,16 @@ final readonly class Bucket
         $isTruncated = $page->isTruncated;
 
         return new ListVersionsPage($entries, $isTruncated, $isTruncated ? $lastKey : null, $isTruncated && $lastKey !== null ? self::NULL_VERSION : null);
+    }
+
+    /**
+     * @throws InvalidArgumentException for an empty key
+     */
+    private static function checkKey(string $key): void
+    {
+        if ($key === '') {
+            throw new InvalidArgumentException('An object key must not be empty.');
+        }
     }
 
     /**

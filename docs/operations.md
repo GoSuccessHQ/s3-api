@@ -33,6 +33,11 @@ markers. A truncated page sets `nextKeyMarker` to its last key and
 provider ignores `start-after` as well and a page does not lie after the key
 marker, the listing raises `SerializationException` instead of repeating objects.
 
+## Empty keys
+
+Every operation on an object refuses an empty key with `InvalidArgumentException`
+before sending; the request would otherwise address the bucket itself.
+
 ## Writes
 
 `putObject()`, `uploadPart()`, `putRetention()` and `deleteObjects()` send
