@@ -278,7 +278,7 @@ final readonly class Bucket
             throw $this->connection->failure($response);
         }
 
-        return new S3Object($response->body, ObjectHead::fromResponse($response));
+        return new S3Object($response->body, ObjectHead::fromResponse($response, \strlen($response->body)));
     }
 
     /**
@@ -301,7 +301,9 @@ final readonly class Bucket
         }
 
         if ($response->isSuccessful) {
-            return ObjectHead::fromResponse($response);
+            clearstatcache(true, $path);
+
+            return ObjectHead::fromResponse($response, (int) @filesize($path));
         }
 
         @unlink($path);

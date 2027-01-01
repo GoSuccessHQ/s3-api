@@ -14,6 +14,8 @@ use GoSuccess\S3\Http\Response;
 final readonly class ObjectHead
 {
     /**
+     * @param int                   $size     `Content-Length`, or without it the bytes received;
+     *                                        0 if a `HEAD` answer does not tell it.
      * @param string                $etag     Without its quotes.
      * @param array<string, string> $metadata The `x-amz-meta-*` headers without the prefix.
      */
@@ -27,9 +29,11 @@ final readonly class ObjectHead
     ) {}
 
     /**
+     * @param int $received The size of the received body, for an answer without `Content-Length`.
+     *
      * @internal
      */
-    public static function fromResponse(Response $response): self
+    public static function fromResponse(Response $response, int $received = 0): self
     {
         $metadata = [];
 
@@ -39,10 +43,11 @@ final readonly class ObjectHead
             }
         }
 
+        $length = $response->header('content-length');
         $lastModified = DateTimeImmutable::createFromFormat('D, d M Y H:i:s \G\M\T', $response->header('last-modified'), new DateTimeZone('UTC'));
 
         return new self(
-            size: (int) $response->header('content-length'),
+            size: $length === '' ? $received : (int) $length,
             etag: trim($response->header('etag'), '" '),
             lastModified: $lastModified === false ? null : $lastModified,
             versionId: self::optional($response->header('x-amz-version-id')),
