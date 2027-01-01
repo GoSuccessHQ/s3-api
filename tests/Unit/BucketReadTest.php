@@ -367,6 +367,31 @@ final class BucketReadTest extends TestCase
         self::assertSame('a+b%2Fc', $this->bucket($http)->listObjects()->objects[0]->key);
     }
 
+    public function testAnUnencodedMarkerInAnEncodedListingIsTakenAsSent(): void
+    {
+        foreach (['b+x' => 'b%2Bx', 'k%7E' => 'k%257E'] as $key => $encoded) {
+            foreach ([htmlspecialchars($key), $encoded] as $marker) {
+                $http = new MockHttpClient(
+                    new Response(200, '<ListVersionsResult ' . self::NS . "><EncodingType>url</EncodingType><IsTruncated>true</IsTruncated><NextKeyMarker>{$marker}</NextKeyMarker><NextVersionIdMarker>null</NextVersionIdMarker><Version><Key>a</Key><VersionId>null</VersionId></Version><Version><Key>{$encoded}</Key><VersionId>null</VersionId></Version></ListVersionsResult>"),
+                );
+
+                self::assertSame($key, $this->bucket($http)->listVersions()->nextKeyMarker, $marker);
+            }
+        }
+    }
+
+    public function testContinuationTokensAreSentBackUnchanged(): void
+    {
+        $http = new MockHttpClient(
+            new Response(200, '<ListBucketResult ' . self::NS . '><IsTruncated>true</IsTruncated><NextContinuationToken>report </NextContinuationToken></ListBucketResult>'),
+            new Response(200, '<ListBucketResult ' . self::NS . '><IsTruncated>false</IsTruncated></ListBucketResult>'),
+        );
+
+        iterator_to_array($this->bucket($http)->objects());
+
+        self::assertStringContainsString('continuation-token=report%20&', $http->requests[1]->uri);
+    }
+
     private function bucket(MockHttpClient $http): Bucket
     {
         return new S3('http://127.0.0.1:9100', 'us-east-1', 'AKIAIOSFODNN7EXAMPLE', 'secret', options: new ClientOptions(retryBaseDelay: 0.0), httpClient: $http)->bucket('backups');

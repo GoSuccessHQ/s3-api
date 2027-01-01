@@ -230,8 +230,15 @@ final readonly class Bucket
         }
 
         $nextKeyMarker = Xml::raw($xml->NextKeyMarker);
+        $lastKey = $entries === [] ? null : $entries[\count($entries) - 1]->key;
 
-        return new ListVersionsPage($entries, Xml::bool($xml->IsTruncated), $nextKeyMarker === null || !$urlEncoded ? $nextKeyMarker : urldecode($nextKeyMarker), Xml::text($xml->NextVersionIdMarker));
+        // Some servers (Ceph before 19) encode the keys but not this marker, which is then
+        // the last key as it is. An encoded marker equals it only if nothing needed encoding.
+        if ($urlEncoded && $nextKeyMarker !== null && $nextKeyMarker !== $lastKey) {
+            $nextKeyMarker = urldecode($nextKeyMarker);
+        }
+
+        return new ListVersionsPage($entries, Xml::bool($xml->IsTruncated), $nextKeyMarker, Xml::text($xml->NextVersionIdMarker));
     }
 
     /**
@@ -640,7 +647,7 @@ final readonly class Bucket
             $prefixes[] = Xml::key($common->Prefix, 'Prefix', $urlEncoded);
         }
 
-        return new ListObjectsPage($objects, $prefixes, Xml::bool($xml->IsTruncated), Xml::text($xml->NextContinuationToken));
+        return new ListObjectsPage($objects, $prefixes, Xml::bool($xml->IsTruncated), Xml::raw($xml->NextContinuationToken));
     }
 
     /**
